@@ -92,8 +92,8 @@ func windowsJob(j job) bool {
 var cacheProgVars = []string{"GOCACHEPROG", "GOLANGCI_LINT_CACHEPROG"}
 
 // beforeTaskActions run no Go, so a job may run them before the task action
-// has chosen the Go cache: a publish job logs in or fetches artifacts first.
-// Matched on owner/repo, case-insensitively, at any ref.
+// has turned Depot's Go cache on or off: a publish job logs in or fetches
+// artifacts first. Matched on owner/repo, case-insensitively, at any ref.
 var beforeTaskActions = []string{
 	"actions/checkout",
 	"actions/download-artifact",
@@ -470,10 +470,10 @@ func setsCacheProg(p, where string, env *yaml.Node) []Issue {
 }
 
 // beforeTheClear reports each step of a non-Windows job that runs before the
-// task action has chosen the Go cache. The action clears the runner's
-// GOCACHEPROG through GITHUB_ENV, which reaches only later steps, so only
-// beforeTaskActions may come first. A task step with an if: may be skipped,
-// so it is not the clear; it clears for itself, so it is not flagged.
+// task action has turned Depot's Go cache on or off. The action clears the
+// runner's GOCACHEPROG through GITHUB_ENV, which reaches only later steps, so
+// only beforeTaskActions may come first. A task step with an if: may be
+// skipped, so it is not the clear; it clears for itself, so it is not flagged.
 func beforeTheClear(g stepGroup) []Issue {
 	var before []step
 	for _, s := range g.steps {
