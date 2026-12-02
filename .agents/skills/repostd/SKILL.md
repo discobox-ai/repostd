@@ -268,12 +268,17 @@ inside a git repository, `$RC` says so; stop and tell the user.
 
 - `flake.nix`, `flake.lock` and `.envrc` (`use flake`) are required. The
   flake's default devShell provides Go and every non-Go tool CI uses:
-  shellcheck, actionlint, node, and so on. CI gets its environment only from
+  shellcheck, node, and so on. CI gets its environment only from
   the flake. `env.flake`, `env.envrc`
-- Go-program tools are pinned by `tool` directives in `go.mod` and never also
-  in the flake, because two pins drift. The minimum set is task,
-  golangci-lint, repocheck and watchnbuild. `env.go-tools`,
-  `env.flake-go-tools`
+- Go-program tools are pinned by `tool` directives in `go.mod` and never in
+  the flake, because two pins drift and a hook or service runs outside the
+  devShell. The minimum set is task, golangci-lint, repocheck and
+  watchnbuild. `env.go-tools`, `env.flake-go-tools`
+- actionlint is a Go program that cannot share `go.mod` with golangci-lint
+  (they need incompatible `go.yaml.in/yaml/v4` versions), so `check:actions`
+  runs it as `go run github.com/rhysd/actionlint/cmd/actionlint@v<version>`,
+  a version Renovate updates. It becomes a `tool` directive once actionlint
+  builds against the yaml golangci-lint uses.
 - Always run task as `go tool task`. `Taskfile.yml` defines these targets
   (`env.taskfile-targets`):
 
@@ -436,7 +441,8 @@ library or CLI repo has no server and skips it.
   `ci.checkout-credentials`
 - Keep Windows CI where the repo ships for Windows.
 - `renovate.json` extends `github>discobox-ai/repostd`, which covers gomod
-  (including `tool` directives), npm, action digests and `flake.lock`.
+  (including `tool` directives), npm, action digests, `flake.lock`, and
+  `go run <module>@v<version>` in `Taskfile.yml`.
   `ci.renovate`
 
 ## 9. Release

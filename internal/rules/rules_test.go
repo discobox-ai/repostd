@@ -149,6 +149,7 @@ func TestEachViolationIsReportedByItsRule(t *testing.T) {
 		{name: "an .envrc without the flake", files: map[string]string{".envrc": "dotenv\n"}, want: "env.envrc"},
 		{name: "no repocheck tool directive", files: map[string]string{"go.mod": strings.Replace(goMod, "\tgithub.com/discobox-ai/repostd/cmd/repocheck\n", "", 1)}, want: "env.go-tools"},
 		{name: "golangci-lint in the flake", files: map[string]string{"flake.nix": "{ packages = [ pkgs.golangci-lint ]; }\n"}, want: "env.flake-go-tools"},
+		{name: "actionlint in the flake", files: map[string]string{"flake.nix": "{ packages = [ pkgs.actionlint ]; }\n"}, want: "env.flake-go-tools"},
 		{name: "a Taskfile without ci", files: map[string]string{"Taskfile.yml": "version: \"3\"\ntasks:\n  build: {cmds: [go build]}\n"}, want: "env.taskfile-targets"},
 		{name: "tests without -race", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "{{.RACE}} ", "")}, want: "env.test-race"},
 		{name: "a hand-edited golangci config", files: map[string]string{".golangci.yml": "version: \"2\"\n"}, want: "managed.files"},
