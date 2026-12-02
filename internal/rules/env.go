@@ -31,8 +31,9 @@ var wnbConfigRE = regexp.MustCompile(`\.wnb(?:\.[a-z0-9-]+)?\.yaml`)
 // repocheckRunRE matches a Taskfile command running repocheck's checks.
 var repocheckRunRE = regexp.MustCompile(`(?m)go tool repocheck(\s+check)?\s*$`)
 
-// flakeGoTools matches nixpkgs attributes for tools go.mod pins instead.
-var flakeGoTools = regexp.MustCompile(`\bpkgs\.(go-task|golangci-lint|ogen|gopls)\b`)
+// flakeGoTools matches nixpkgs attributes for Go programs, which go.mod or a
+// versioned `go run` pins instead.
+var flakeGoTools = regexp.MustCompile(`\bpkgs\.(go-task|golangci-lint|actionlint|ogen|gopls)\b`)
 
 var envRules = []Rule{
 	{
@@ -90,7 +91,7 @@ var envRules = []Rule{
 	{
 		ID:      "env.flake-go-tools",
 		Stacks:  goOnly,
-		Summary: "The flake does not also pin Go tools that go.mod pins.",
+		Summary: "The flake does not pin Go programs; go.mod or a versioned go run does.",
 		Check: func(r *repo.Repo) []Issue {
 			data, ok := r.Read("flake.nix")
 			if !ok {
@@ -98,7 +99,13 @@ var envRules = []Rule{
 			}
 			var out []Issue
 			for _, m := range flakeGoTools.FindAllStringSubmatch(string(data), -1) {
-				out = append(out, issue("flake.nix", "pkgs.%s: Go tools are pinned by go.mod tool directives only", m[1]))
+				// actionlint cannot be a go.mod tool: it does not compile against
+				// the go.yaml.in/yaml/v4 golangci-lint requires (ADR 26-12-02-889).
+				if m[1] == "actionlint" {
+					out = append(out, issue("flake.nix", "pkgs.actionlint: drop it, and have check:actions run actionlint through a versioned `go run`, as the starter Taskfile does (`go tool repocheck show Taskfile.yml`)"))
+					continue
+				}
+				out = append(out, issue("flake.nix", "pkgs.%s: Go programs are pinned by go.mod tool directives, not the flake", m[1]))
 			}
 			return out
 		},

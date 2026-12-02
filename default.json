@@ -9,6 +9,20 @@
     "enabled": true
   },
   "postUpdateOptions": ["gomodTidy"],
+  "customManagers": [
+    {
+      "description": "Go programs run as `go run <module>@v<version>`, because go.mod cannot pin them. Only repo-owned files: a repo's Taskfile, and repostd's own templates. Managed files follow repostd through sync.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/(^|/)Taskfile\\.ya?ml$/",
+        "/^internal/canon/files/.+\\.tmpl$/"
+      ],
+      "matchStrings": [
+        "go run (?<depName>github\\.com/[^/\\s\"@]+/[^/\\s\"@]+)(?:/[^@\\s\"]*)?@(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "datasourceTemplate": "go"
+    }
+  ],
   "packageRules": [
     {
       "description": "discobox-ai modules are consumed at main; track their latest commit.",

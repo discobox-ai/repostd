@@ -78,7 +78,7 @@ tasks:
   check:actions:
     desc: Run actionlint on the workflows
     cmds:
-      - actionlint
+      - go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
   check:fix:
     desc: Run static checks and apply safe fixes
