@@ -7,6 +7,8 @@
 - The root holds only top-level containers (`cmd`, `pkg`, `internal`, `docs`,
   `test`, `scripts`), never packages.
 - `cmd/repocheck`: the `repocheck` binary (check, sync, init, rules).
+- `cmd/repovet`: the vet tool Go repos' `check` runs; its analyzers are in
+  `internal/vettool`.
 - `internal/canon`: the embedded files the standard distributes, under
   `files/<managed|starter>/<common|go|node>`. The standard itself is
   `files/managed/common/.agents/skills/repostd/SKILL.md.tmpl`. Every
