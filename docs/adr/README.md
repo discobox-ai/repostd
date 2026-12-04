@@ -22,4 +22,5 @@ Follow `template.md` and the `repostd` skill.
 | [26-10-15-260](26-10-15-260-review-notes-are-written-by-the-author-and-read-by-every-reviewer.md) | Review notes are written by the author and read by every reviewer | Accepted |
 | [26-11-02-818](26-11-02-818-go-ci-caches-through-depot-cache-and-only-pull-requests-and-branch-pushes-share-it.md) | Go CI caches through Depot Cache, and only pull requests and branch pushes share it | Accepted |
 | [26-12-02-889](26-12-02-889-actionlint-runs-through-a-versioned-go-run-not-the-flake-or-go-mod.md) | actionlint runs through a versioned `go run`, not the flake or go.mod | Proposed |
+| [26-12-04-503](26-12-04-503-go-repos-run-the-analyzers-golangci-lint-lacks-through-a-repostd-vet-tool.md) | Go repos run the analyzers golangci-lint lacks through a repostd vet tool | Proposed |
 <!-- /repostd:adr-index -->
