@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,12 @@ func TestGoVetWithRepovetFailsWhereGoplsWarns(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds repovet and runs go vet")
 	}
-	tool := filepath.Join(t.TempDir(), "repovet")
+	// Windows runs a program only by its .exe name.
+	name := "repovet"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	tool := filepath.Join(t.TempDir(), name)
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", tool, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
