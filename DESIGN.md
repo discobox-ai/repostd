@@ -19,6 +19,7 @@ flowchart LR
     managed --> adr
     managed --> repo
     cli --> canon
+    vet["cmd/repovet<br/>go vet -vettool"] --> vettool["internal/vettool<br/>analyzers golangci-lint lacks"]
 ```
 
 ## Stacks
@@ -63,6 +64,15 @@ rules apply. Everything that is not toolchain is shared.
   not treat repostd's templates as repostd's own files.
 - repostd conforms to itself: its root copies of managed files come from
   `repocheck sync`, and `task verify` fails if they drift.
+
+## repovet
+
+`cmd/repovet` is a vet tool (`unitchecker`) that every Go repo's `check`
+runs through `go vet -vettool`. It carries the analyzers gopls reports by
+default that golangci-lint cannot run under the managed config, listed in
+`internal/vettool`, and drops their findings in generated files. An
+analyzer leaves the list once golangci-lint can run it
+([ADR 26-12-04-503](docs/adr/26-12-04-503-go-repos-run-the-analyzers-golangci-lint-lacks-through-a-repostd-vet-tool.md)).
 
 ## Rules
 

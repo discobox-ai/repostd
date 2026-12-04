@@ -272,7 +272,7 @@ inside a git repository, `$RC` says so; stop and tell the user.
   the flake. `env.flake`, `env.envrc`
 - Go-program tools are pinned by `tool` directives in `go.mod` and never also
   in the flake, because two pins drift. The minimum set is task,
-  golangci-lint, repocheck and watchnbuild. `env.go-tools`,
+  golangci-lint, repocheck, repovet and watchnbuild. `env.go-tools`,
   `env.flake-go-tools`
 - Always run task as `go tool task`. `Taskfile.yml` defines these targets
   (`env.taskfile-targets`):
@@ -283,7 +283,7 @@ inside a git repository, `$RC` says so; stop and tell the user.
   | `run` | Runs the program, where there is one. |
   | `dev` | Rebuilds on every change through watchnbuild, and restarts the program where there is one to run. `env.dev-watch` |
   | `test` | `go test -race`. `env.test-race` |
-  | `check` | golangci-lint, `repocheck`, shellcheck, actionlint. |
+  | `check` | golangci-lint, repovet, `repocheck`, shellcheck, actionlint. |
   | `fmt`, `tidy`, `generate` | Format, tidy go.mod, regenerate code. |
   | `verify` | fmt, tidy, generate and `repocheck sync` leave the tree unchanged. |
   | `ci` | `verify` + `check` + `test`. |
@@ -372,6 +372,14 @@ library or CLI repo has no server and skips it.
   remaining block. `managed.files`
 - It bans testify with depguard, and `nolintlint` requires every `nolint` to
   be specific and explained.
+- repovet runs the analyzers an editor's gopls reports by default and
+  golangci-lint cannot run (`fmtappendf`, `scannererr`, `sqlrowserr`), so
+  CI fails where the editor warns. `check` runs it as `go vet
+  -vettool="{{.REPOVET}}" ./...`, with `REPOVET` a task var set by `sh: go
+  tool -n repovet`, never a `$(...)` in the command, which passes when the
+  tool fails to build. It skips generated files as `generated: lax` does,
+  and reads no `nolint` or `exclusion-paths`: fix what it reports.
+  `env.taskfile-targets`
 - *(node)* `oxlint.repostd.json` and `oxfmt.config.ts` are managed the
   same way, and both follow Remix 3's own configs. oxlint runs only the
   rules the standard names (type-only imports and exports, `.ts` import
