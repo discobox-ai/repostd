@@ -13,11 +13,16 @@ import (
 // WatchTool is the watch-and-build loop a `dev` target runs.
 const WatchTool = "github.com/discobox-ai/watchnbuild/cmd/watchnbuild"
 
+// RepovetTool is the vet tool that runs the analyzers gopls reports and
+// golangci-lint cannot run (ADR 26-12-04-503).
+const RepovetTool = "github.com/discobox-ai/repostd/cmd/repovet"
+
 // RequiredTools are the go.mod tool directives every repo has.
 var RequiredTools = []string{
 	"github.com/go-task/task/v3/cmd/task",
 	"github.com/golangci/golangci-lint/v2/cmd/golangci-lint",
 	"github.com/discobox-ai/repostd/cmd/repocheck",
+	RepovetTool,
 	WatchTool,
 }
 
@@ -30,6 +35,15 @@ var wnbConfigRE = regexp.MustCompile(`\.wnb(?:\.[a-z0-9-]+)?\.yaml`)
 
 // repocheckRunRE matches a Taskfile command running repocheck's checks.
 var repocheckRunRE = regexp.MustCompile(`(?m)go tool repocheck(\s+check)?\s*$`)
+
+// repovetRunRE matches a go vet command taking its vet tool from a var, and
+// repovetSubstRE one substituting repovet's path in the command, which
+// passes when `go tool -n repovet` fails: go vet then gets an empty
+// -vettool, runs its defaults, and passes.
+var (
+	repovetRunRE   = regexp.MustCompile(`\bgo vet\b.*-vettool[= ]"?\{\{\s*\.(\w+)\s*\}\}`)
+	repovetSubstRE = regexp.MustCompile(`\$\(\s*go tool -n repovet\s*\)`)
+)
 
 // flakeGoTools matches nixpkgs attributes for Go programs, which go.mod or a
 // versioned `go run` pins instead.
@@ -70,7 +84,7 @@ var envRules = []Rule{
 	{
 		ID:      "env.go-tools",
 		Stacks:  goOnly,
-		Summary: "go.mod pins task, golangci-lint, repocheck, and watchnbuild as tool directives.",
+		Summary: "go.mod pins task, golangci-lint, repocheck, repovet, and watchnbuild as tool directives.",
 		Check: func(r *repo.Repo) []Issue {
 			if r.Mod == nil {
 				return []Issue{issue("go.mod", "missing go.mod")}
@@ -113,7 +127,7 @@ var envRules = []Rule{
 	{
 		ID:      "env.taskfile-targets",
 		Stacks:  goOnly,
-		Summary: "Taskfile.yml defines the standard targets and runs repocheck.",
+		Summary: "Taskfile.yml defines the standard targets and runs repocheck and repovet.",
 		Check: func(r *repo.Repo) []Issue {
 			tasks, raw, err := taskfile(r)
 			if err != nil {
@@ -130,6 +144,12 @@ var envRules = []Rule{
 			}
 			if !repocheckRunRE.MatchString(raw) {
 				out = append(out, issue("Taskfile.yml", "no target runs `go tool repocheck` (check must)"))
+			}
+			if !runsRepovet(tasks) {
+				out = append(out, issue("Taskfile.yml", "no target runs go vet with repovet (check must): give that task the var `REPOVET: {sh: go tool -n repovet}` and run `go vet -vettool=\"{{.REPOVET}}\" ./...`"))
+			}
+			if repovetSubstRE.MatchString(raw) {
+				out = append(out, issue("Taskfile.yml", "`$(go tool -n repovet)` in a command: when it fails go vet runs without repovet and passes; take the path from a task var with `sh: go tool -n repovet`"))
 			}
 			return out
 		},
@@ -214,3 +234,45 @@ func taskfile(r *repo.Repo) (map[string]yaml.Node, string, error) {
 }
 
 var errMissingTaskfile = errors.New("missing Taskfile.yml")
+
+// runsRepovet reports whether a task runs go vet with its vet tool from one
+// of its own vars set by `sh: go tool -n repovet`, which fails the task when
+// repovet does not build.
+func runsRepovet(tasks map[string]yaml.Node) bool {
+	for _, node := range tasks {
+		var t struct {
+			Vars map[string]yaml.Node `yaml:"vars"`
+			Cmds []yaml.Node          `yaml:"cmds"`
+		}
+		if node.Decode(&t) != nil {
+			continue
+		}
+		for _, c := range t.Cmds {
+			cmd := c.Value
+			if c.Kind == yaml.MappingNode {
+				var m struct {
+					Cmd string `yaml:"cmd"`
+				}
+				if c.Decode(&m) != nil {
+					continue
+				}
+				cmd = m.Cmd
+			}
+			m := repovetRunRE.FindStringSubmatch(cmd)
+			if m == nil {
+				continue
+			}
+			v, ok := t.Vars[m[1]]
+			if !ok {
+				continue
+			}
+			var dyn struct {
+				Sh string `yaml:"sh"`
+			}
+			if v.Kind == yaml.MappingNode && v.Decode(&dyn) == nil && strings.TrimSpace(dyn.Sh) == "go tool -n repovet" {
+				return true
+			}
+		}
+	}
+	return false
+}

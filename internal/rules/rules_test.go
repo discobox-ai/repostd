@@ -22,6 +22,7 @@ go 1.27.1
 
 tool (
 	github.com/discobox-ai/repostd/cmd/repocheck
+	github.com/discobox-ai/repostd/cmd/repovet
 	github.com/discobox-ai/watchnbuild/cmd/watchnbuild
 	github.com/go-task/task/v3/cmd/task
 	github.com/golangci/golangci-lint/v2/cmd/golangci-lint
@@ -109,6 +110,33 @@ func TestAnInitializedRepoConformsToTheStandard(t *testing.T) {
 	}
 }
 
+// env.taskfile-targets accepts repovet's task var and command in either
+// YAML form, including the one-line var its own message suggests.
+func TestRepovetIsFoundInEitherYAMLForm(t *testing.T) {
+	multi := "      REPOVET:\n        sh: go tool -n repovet\n"
+	for name, edit := range map[string]func(string) string{
+		"a one-line var": func(tf string) string {
+			return strings.Replace(tf, multi, "      REPOVET: {sh: go tool -n repovet}\n", 1)
+		},
+		"a cmd mapping": func(tf string) string {
+			return strings.Replace(tf, "      - go vet -vettool=", "      - cmd: go vet -vettool=", 1)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := conforming(t)
+			tf := starterWith(t, "Taskfile.yml", multi, multi)
+			edited := edit(tf)
+			if edited == tf {
+				t.Fatal("the edit changed nothing")
+			}
+			write(t, dir, "Taskfile.yml", edited)
+			if got := failing(t, dir); slices.Contains(got, "env.taskfile-targets") {
+				t.Errorf("env.taskfile-targets reported; failing rules: %v", got)
+			}
+		})
+	}
+}
+
 func TestEachViolationIsReportedByItsRule(t *testing.T) {
 	adr := func(n, title, status, extra string) string {
 		return "# " + n + " — " + title + "\n\n- **Status**: " + status + "\n- **Date**: 2026-09-22\n" + extra +
@@ -169,6 +197,11 @@ func TestEachViolationIsReportedByItsRule(t *testing.T) {
 		{name: "a dev target using a config that does not exist", files: map[string]string{
 			"Taskfile.yml": starterWith(t, "Taskfile.yml", "  test:\n", "  dev:cli:\n    cmds: [go tool watchnbuild -config .wnb.cli.yaml]\n\n  test:\n"),
 		}, want: "env.dev-watch"},
+		{name: "repovet not pinned", files: map[string]string{"go.mod": strings.Replace(goMod, "\tgithub.com/discobox-ai/repostd/cmd/repovet\n", "", 1)}, want: "env.go-tools"},
+		{name: "a check that does not run repovet", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "go vet -vettool=\"{{.REPOVET}}\" {{.PACKAGES}}", "go vet {{.PACKAGES}}")}, want: "env.taskfile-targets"},
+		{name: "a vet tool var not from repovet", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "sh: go tool -n repovet", "sh: go tool -n othervet")}, want: "env.taskfile-targets"},
+		{name: "a vet tool var outside the task that runs go vet", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "    vars:\n      # A task var, not \"$(...)\" in the command: a failed substitution\n      # leaves -vettool empty, and go vet then runs its defaults and passes.\n      REPOVET:\n        sh: go tool -n repovet\n", "")}, want: "env.taskfile-targets"},
+		{name: "repovet's path substituted in the command", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "  test:\n", "  vet:\n    cmds:\n      - go vet -vettool=\"$(go tool -n repovet)\" ./...\n\n  test:\n")}, want: "env.taskfile-targets"},
 		{name: "watchnbuild not pinned", files: map[string]string{"go.mod": strings.Replace(goMod, "\tgithub.com/discobox-ai/watchnbuild/cmd/watchnbuild\n", "", 1)}, want: "env.go-tools"},
 		{name: "a server taking a config flag", files: map[string]string{
 			"cmd/example-server/main.go": "package main\n\nimport \"flag\"\n\nfunc main() {\n\tflag.String(\"listen\", \":8080\", \"address\")\n}\n",

@@ -54,6 +54,7 @@ tasks:
     desc: Run static checks
     cmds:
       - task: check:go
+      - task: check:vet
       - task: check:repo
       - task: check:shell
       - task: check:actions
@@ -64,6 +65,16 @@ tasks:
       - build:lint-tool
     cmds:
       - ./build/tools/{{.LINT_BIN}} run
+
+  check:vet:
+    desc: Run the analyzers gopls flags and golangci-lint cannot run
+    vars:
+      # A task var, not "$(...)" in the command: a failed substitution
+      # leaves -vettool empty, and go vet then runs its defaults and passes.
+      REPOVET:
+        sh: go tool -n repovet
+    cmds:
+      - go vet -vettool="{{.REPOVET}}" {{.PACKAGES}}
 
   check:repo:
     desc: Check the repository against the discobox-ai standard
