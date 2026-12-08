@@ -1,6 +1,6 @@
 # 26-12-04-503 — Go repos run the analyzers golangci-lint lacks through a repostd vet tool
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-12-04
 
 ## Context
