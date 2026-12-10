@@ -1,6 +1,7 @@
 # 26-12-04-503 — Go repos run the analyzers golangci-lint lacks through a repostd vet tool
 
-- **Status**: Accepted
+- **Status**: Accepted (§1, §4 superseded by
+  [26-12-10-876](26-12-10-876-check-runs-repovet-from-a-binary-built-to-build-tools.md))
 - **Date**: 2026-12-04
 
 ## Context
