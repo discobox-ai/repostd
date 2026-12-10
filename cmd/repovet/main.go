@@ -1,14 +1,16 @@
 // Command repovet runs the analyzers an editor's gopls reports by default
 // that golangci-lint cannot run, so that CI fails where the editor warns. It
-// is a vet tool, run through the go command with its path from
-// `go tool -n repovet`. A Go repo's Taskfile does it in check:vet:
+// is a vet tool, built to a known path and run through the go command. A Go
+// repo's Taskfile does it in check:vet:
+//
+//	build:vet-tool:
+//	  cmds:
+//	    - go build -o build/tools/{{.VET_BIN}} github.com/discobox-ai/repostd/cmd/repovet
 //
 //	check:vet:
-//	  vars:
-//	    REPOVET:
-//	      sh: go tool -n repovet
+//	  deps: [build:vet-tool]
 //	  cmds:
-//	    - go vet -vettool="{{.REPOVET}}" ./...
+//	    - go vet -vettool=build/tools/{{.VET_BIN}} ./...
 package main
 
 import (

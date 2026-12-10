@@ -3,6 +3,7 @@ package rules
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -36,13 +37,16 @@ var wnbConfigRE = regexp.MustCompile(`\.wnb(?:\.[a-z0-9-]+)?\.yaml`)
 // repocheckRunRE matches a Taskfile command running repocheck's checks.
 var repocheckRunRE = regexp.MustCompile(`(?m)go tool repocheck(\s+check)?\s*$`)
 
-// repovetRunRE matches a go vet command taking its vet tool from a var, and
-// repovetSubstRE one substituting repovet's path in the command, which
-// passes when `go tool -n repovet` fails: go vet then gets an empty
-// -vettool, runs its defaults, and passes.
+// repovetRunRE matches a go vet command and captures its -vettool path, and
+// repovetBuildRE a go build of repovet and captures its -o path. check runs
+// repovet from a path a task builds it to, never from `go tool -n repovet`
+// (repovetToolNRE): with GOCACHEPROG set, go does not cache the executable
+// and prints a path in its temporary work directory, gone before go vet
+// runs.
 var (
-	repovetRunRE   = regexp.MustCompile(`\bgo vet\b.*-vettool[= ]"?\{\{\s*\.(\w+)\s*\}\}`)
-	repovetSubstRE = regexp.MustCompile(`\$\(\s*go tool -n repovet\s*\)`)
+	repovetRunRE   = regexp.MustCompile(`\bgo vet\b.*-vettool[= ]"?([^"\s]+)`)
+	repovetBuildRE = regexp.MustCompile(`\bgo build\b.*\s-o[= ]"?([^"\s]+)"?\s.*\b` + regexp.QuoteMeta(RepovetTool) + `\b`)
+	repovetToolNRE = regexp.MustCompile(`\bgo tool -n repovet\b`)
 )
 
 // flakeGoTools matches nixpkgs attributes for Go programs, which go.mod or a
@@ -146,10 +150,10 @@ var envRules = []Rule{
 				out = append(out, issue("Taskfile.yml", "no target runs `go tool repocheck` (check must)"))
 			}
 			if !runsRepovet(tasks) {
-				out = append(out, issue("Taskfile.yml", "no target runs go vet with repovet (check must): give that task the var `REPOVET: {sh: go tool -n repovet}` and run `go vet -vettool=\"{{.REPOVET}}\" ./...`"))
+				out = append(out, issue("Taskfile.yml", "no target runs go vet with repovet (check must): build it with `go build -o build/tools/{{.VET_BIN}} %s` in a task check:vet depends on, and run `go vet -vettool=build/tools/{{.VET_BIN}} ./...`", RepovetTool))
 			}
-			if repovetSubstRE.MatchString(raw) {
-				out = append(out, issue("Taskfile.yml", "`$(go tool -n repovet)` in a command: when it fails go vet runs without repovet and passes; take the path from a task var with `sh: go tool -n repovet`"))
+			if anyValueMatches(raw, repovetToolNRE) {
+				out = append(out, issue("Taskfile.yml", "`go tool -n repovet`: with GOCACHEPROG set (as on CI) it prints a temporary path that is gone before go vet runs; build repovet to build/tools and run it from there"))
 			}
 			return out
 		},
@@ -235,44 +239,105 @@ func taskfile(r *repo.Repo) (map[string]yaml.Node, string, error) {
 
 var errMissingTaskfile = errors.New("missing Taskfile.yml")
 
-// runsRepovet reports whether a task runs go vet with its vet tool from one
-// of its own vars set by `sh: go tool -n repovet`, which fails the task when
-// repovet does not build.
+// anyValueMatches reports whether a scalar in the YAML document matches re.
+// Comments are not values, so a comment explaining what not to do passes.
+func anyValueMatches(doc string, re *regexp.Regexp) bool {
+	var root yaml.Node
+	if yaml.Unmarshal([]byte(doc), &root) != nil {
+		return false
+	}
+	var walk func(n *yaml.Node) bool
+	walk = func(n *yaml.Node) bool {
+		if n.Kind == yaml.ScalarNode && re.MatchString(n.Value) {
+			return true
+		}
+		return slices.ContainsFunc(n.Content, walk)
+	}
+	return walk(&root)
+}
+
+// runsRepovet reports whether a task runs go vet with a vet tool from a path
+// that it builds repovet to first, in a dep or an earlier `task:` command. A
+// path built from anything else, or not built first, does not count: go vet
+// would run whatever an earlier build left there.
 func runsRepovet(tasks map[string]yaml.Node) bool {
+	builders := map[string][]string{} // path -> tasks building repovet there
+	for name, node := range tasks {
+		for _, cmd := range taskCmds(node) {
+			if m := repovetBuildRE.FindStringSubmatch(cmd); m != nil {
+				p := strings.TrimPrefix(m[1], "./")
+				builders[p] = append(builders[p], name)
+			}
+		}
+	}
 	for _, node := range tasks {
 		var t struct {
-			Vars map[string]yaml.Node `yaml:"vars"`
-			Cmds []yaml.Node          `yaml:"cmds"`
+			Deps []yaml.Node `yaml:"deps"`
+			Cmds []yaml.Node `yaml:"cmds"`
 		}
 		if node.Decode(&t) != nil {
 			continue
 		}
+		var ran []string
+		for _, d := range t.Deps {
+			ran = append(ran, taskRef(d))
+		}
 		for _, c := range t.Cmds {
-			cmd := c.Value
 			if c.Kind == yaml.MappingNode {
-				var m struct {
-					Cmd string `yaml:"cmd"`
-				}
-				if c.Decode(&m) != nil {
-					continue
-				}
-				cmd = m.Cmd
+				ran = append(ran, taskRef(c))
 			}
-			m := repovetRunRE.FindStringSubmatch(cmd)
+			m := repovetRunRE.FindStringSubmatch(cmdText(c))
 			if m == nil {
 				continue
 			}
-			v, ok := t.Vars[m[1]]
-			if !ok {
-				continue
-			}
-			var dyn struct {
-				Sh string `yaml:"sh"`
-			}
-			if v.Kind == yaml.MappingNode && v.Decode(&dyn) == nil && strings.TrimSpace(dyn.Sh) == "go tool -n repovet" {
+			if slices.ContainsFunc(builders[strings.TrimPrefix(m[1], "./")], func(b string) bool { return slices.Contains(ran, b) }) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// taskRef returns the task a dep or command runs: a dep's name, or the task
+// of a `task:` mapping. It is "" for anything else.
+func taskRef(n yaml.Node) string {
+	if n.Kind == yaml.ScalarNode {
+		return n.Value
+	}
+	var m struct {
+		Task string `yaml:"task"`
+	}
+	if n.Kind == yaml.MappingNode && n.Decode(&m) == nil {
+		return m.Task
+	}
+	return ""
+}
+
+// cmdText returns a command's text: the string, or a mapping's cmd.
+func cmdText(n yaml.Node) string {
+	if n.Kind == yaml.MappingNode {
+		var m struct {
+			Cmd string `yaml:"cmd"`
+		}
+		if n.Decode(&m) != nil {
+			return ""
+		}
+		return m.Cmd
+	}
+	return n.Value
+}
+
+// taskCmds returns a task's commands' text.
+func taskCmds(node yaml.Node) []string {
+	var t struct {
+		Cmds []yaml.Node `yaml:"cmds"`
+	}
+	if node.Decode(&t) != nil {
+		return nil
+	}
+	out := make([]string, 0, len(t.Cmds))
+	for _, c := range t.Cmds {
+		out = append(out, cmdText(c))
+	}
+	return out
 }

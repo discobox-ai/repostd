@@ -379,10 +379,12 @@ library or CLI repo has no server and skips it.
   be specific and explained.
 - repovet runs the analyzers an editor's gopls reports by default and
   golangci-lint cannot run (`fmtappendf`, `scannererr`, `sqlrowserr`), so
-  CI fails where the editor warns. `check` runs it as `go vet
-  -vettool="{{.REPOVET}}" ./...`, with `REPOVET` a task var set by `sh: go
-  tool -n repovet`, never a `$(...)` in the command, which passes when the
-  tool fails to build. It skips generated files as `generated: lax` does,
+  CI fails where the editor warns. `check` builds it with `go build -o
+  build/tools/{{.VET_BIN}} github.com/discobox-ai/repostd/cmd/repovet` in a
+  task it depends on, and runs `go vet -vettool=build/tools/{{.VET_BIN}}
+  ./...`. Never `go tool -n repovet`: under a `GOCACHEPROG` (CI's shared
+  cache) it prints a temporary path that is gone before go vet runs. It
+  skips generated files as `generated: lax` does,
   and reads no `nolint` or `exclusion-paths`: fix what it reports.
   `env.taskfile-targets`
 - *(node)* `oxlint.repostd.json` and `oxfmt.config.ts` are managed the

@@ -110,21 +110,28 @@ func TestAnInitializedRepoConformsToTheStandard(t *testing.T) {
 	}
 }
 
-// env.taskfile-targets accepts repovet's task var and command in either
-// YAML form, including the one-line var its own message suggests.
+// env.taskfile-targets accepts repovet's build and go vet commands in
+// either YAML form, quoted, and with or without a leading ./, and the build
+// run first as a dep or a `task:` command.
 func TestRepovetIsFoundInEitherYAMLForm(t *testing.T) {
-	multi := "      REPOVET:\n        sh: go tool -n repovet\n"
+	vet := "      - go vet -vettool=build/tools/{{.VET_BIN}} {{.PACKAGES}}\n"
 	for name, edit := range map[string]func(string) string{
-		"a one-line var": func(tf string) string {
-			return strings.Replace(tf, multi, "      REPOVET: {sh: go tool -n repovet}\n", 1)
-		},
 		"a cmd mapping": func(tf string) string {
-			return strings.Replace(tf, "      - go vet -vettool=", "      - cmd: go vet -vettool=", 1)
+			return strings.Replace(tf, vet, "      - cmd: go vet -vettool=build/tools/{{.VET_BIN}} {{.PACKAGES}}\n", 1)
+		},
+		"a quoted path with ./": func(tf string) string {
+			return strings.Replace(tf, vet, "      - go vet -vettool=\"./build/tools/{{.VET_BIN}}\" {{.PACKAGES}}\n", 1)
+		},
+		"a dep as a mapping": func(tf string) string {
+			return strings.Replace(tf, "    deps:\n      - build:vet-tool\n", "    deps:\n      - task: build:vet-tool\n", 1)
+		},
+		"a task command before go vet": func(tf string) string {
+			return strings.Replace(tf, "    deps:\n      - build:vet-tool\n    cmds:\n", "    cmds:\n      - task: build:vet-tool\n", 1)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := conforming(t)
-			tf := starterWith(t, "Taskfile.yml", multi, multi)
+			tf := starterWith(t, "Taskfile.yml", vet, vet)
 			edited := edit(tf)
 			if edited == tf {
 				t.Fatal("the edit changed nothing")
@@ -198,10 +205,12 @@ func TestEachViolationIsReportedByItsRule(t *testing.T) {
 			"Taskfile.yml": starterWith(t, "Taskfile.yml", "  test:\n", "  dev:cli:\n    cmds: [go tool watchnbuild -config .wnb.cli.yaml]\n\n  test:\n"),
 		}, want: "env.dev-watch"},
 		{name: "repovet not pinned", files: map[string]string{"go.mod": strings.Replace(goMod, "\tgithub.com/discobox-ai/repostd/cmd/repovet\n", "", 1)}, want: "env.go-tools"},
-		{name: "a check that does not run repovet", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "go vet -vettool=\"{{.REPOVET}}\" {{.PACKAGES}}", "go vet {{.PACKAGES}}")}, want: "env.taskfile-targets"},
-		{name: "a vet tool var not from repovet", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "sh: go tool -n repovet", "sh: go tool -n othervet")}, want: "env.taskfile-targets"},
-		{name: "a vet tool var outside the task that runs go vet", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "    vars:\n      # A task var, not \"$(...)\" in the command: a failed substitution\n      # leaves -vettool empty, and go vet then runs its defaults and passes.\n      REPOVET:\n        sh: go tool -n repovet\n", "")}, want: "env.taskfile-targets"},
-		{name: "repovet's path substituted in the command", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "  test:\n", "  vet:\n    cmds:\n      - go vet -vettool=\"$(go tool -n repovet)\" ./...\n\n  test:\n")}, want: "env.taskfile-targets"},
+		{name: "a check that does not run repovet", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "go vet -vettool=build/tools/{{.VET_BIN}} {{.PACKAGES}}", "go vet {{.PACKAGES}}")}, want: "env.taskfile-targets"},
+		{name: "a vet tool built from something else", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "github.com/discobox-ai/repostd/cmd/repovet", "example.com/othervet")}, want: "env.taskfile-targets"},
+		{name: "a vet tool run from a path nothing builds", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "go vet -vettool=build/tools/{{.VET_BIN}}", "go vet -vettool=bin/{{.VET_BIN}}")}, want: "env.taskfile-targets"},
+		{name: "a vet task that does not build repovet first", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "    deps:\n      - build:vet-tool\n    cmds:\n      - go vet", "    cmds:\n      - go vet")}, want: "env.taskfile-targets"},
+		{name: "repovet built after go vet runs", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "    deps:\n      - build:vet-tool\n    cmds:\n      - go vet -vettool=build/tools/{{.VET_BIN}} {{.PACKAGES}}\n", "    cmds:\n      - go vet -vettool=build/tools/{{.VET_BIN}} {{.PACKAGES}}\n      - task: build:vet-tool\n")}, want: "env.taskfile-targets"},
+		{name: "repovet's path from go tool -n", files: map[string]string{"Taskfile.yml": starterWith(t, "Taskfile.yml", "  test:\n", "  vet:\n    vars:\n      REPOVET:\n        sh: go tool -n repovet\n    cmds:\n      - go vet -vettool=\"{{.REPOVET}}\" ./...\n\n  test:\n")}, want: "env.taskfile-targets"},
 		{name: "watchnbuild not pinned", files: map[string]string{"go.mod": strings.Replace(goMod, "\tgithub.com/discobox-ai/watchnbuild/cmd/watchnbuild\n", "", 1)}, want: "env.go-tools"},
 		{name: "a server taking a config flag", files: map[string]string{
 			"cmd/example-server/main.go": "package main\n\nimport \"flag\"\n\nfunc main() {\n\tflag.String(\"listen\", \":8080\", \"address\")\n}\n",
