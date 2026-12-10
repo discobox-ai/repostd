@@ -73,6 +73,9 @@ default that golangci-lint cannot run under the managed config, listed in
 `internal/vettool`, and drops their findings in generated files. An
 analyzer leaves the list once golangci-lint can run it
 ([ADR 26-12-04-503](docs/adr/26-12-04-503-go-repos-run-the-analyzers-golangci-lint-lacks-through-a-repostd-vet-tool.md)).
+A repo's `check:vet` builds it to `build/tools` and runs it from there, never
+from `go tool -n`, whose path is gone by then under CI's `GOCACHEPROG`
+([ADR 26-12-10-876](docs/adr/26-12-10-876-check-runs-repovet-from-a-binary-built-to-build-tools.md)).
 
 ## Rules
 

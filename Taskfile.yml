@@ -8,6 +8,7 @@ vars:
   MAIN: ./cmd/repostd
   PACKAGES: ./...
   LINT_BIN: golangci-lint{{.EXE}}
+  VET_BIN: repovet{{.EXE}}
   # The race detector needs cgo, which the Windows runner does not provide.
   RACE: '{{if ne OS "windows"}}-race{{end}}'
   VERSION:
@@ -50,6 +51,16 @@ tasks:
       - mkdir -p build/tools
       - go build -o build/tools/{{.LINT_BIN}} github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 
+  build:vet-tool:
+    desc: Build the repovet binary check:vet runs
+    # Not `go tool -n repovet`: with GOCACHEPROG set (Depot's CI runners),
+    # go does not cache the executable and prints a path in its temporary
+    # work directory, which is gone before go vet runs.
+    run: once
+    cmds:
+      - mkdir -p build/tools
+      - go build -o build/tools/{{.VET_BIN}} github.com/discobox-ai/repostd/cmd/repovet
+
   check:
     desc: Run static checks
     cmds:
@@ -68,13 +79,10 @@ tasks:
 
   check:vet:
     desc: Run the analyzers gopls flags and golangci-lint cannot run
-    vars:
-      # A task var, not "$(...)" in the command: a failed substitution
-      # leaves -vettool empty, and go vet then runs its defaults and passes.
-      REPOVET:
-        sh: go tool -n repovet
+    deps:
+      - build:vet-tool
     cmds:
-      - go vet -vettool="{{.REPOVET}}" {{.PACKAGES}}
+      - go vet -vettool=build/tools/{{.VET_BIN}} {{.PACKAGES}}
 
   check:repo:
     desc: Check the repository against the discobox-ai standard
