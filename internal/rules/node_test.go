@@ -10,6 +10,7 @@ import (
 	"github.com/discobox-ai/repostd/internal/canon"
 	"github.com/discobox-ai/repostd/internal/managed"
 	"github.com/discobox-ai/repostd/internal/repo"
+	"github.com/discobox-ai/repostd/internal/rules"
 )
 
 // packageJSON is a node repo's manifest that meets the standard: a Remix app
@@ -219,5 +220,44 @@ func TestSyncKeepsAnOxfmtBlockTheStandardDropped(t *testing.T) {
 	}
 	if got, _ := load(t, dir).Read("oxfmt.config.ts"); string(got) != edited {
 		t.Errorf("Sync rewrote oxfmt.config.ts and dropped the block:\n%s", got)
+	}
+}
+
+func TestRepostdLatestChecksNodeRepoAgainstUpstream(t *testing.T) {
+	const tip = "11223344556677889900aabbccddeeff00112233"
+	const older = "ffeeddccbbaa00998877665544332211ffeeddcc"
+
+	dir := conformingNode(t)
+	checkWith := func(ver string) []rules.Finding {
+		t.Helper()
+		ci, ok := load(t, dir).Read(".github/workflows/ci.yml")
+		if !ok {
+			t.Fatal("missing ci.yml")
+		}
+		lines := strings.Split(string(ci), "\n")
+		for i, l := range lines {
+			if strings.Contains(l, "version:") {
+				lines[i] = "          version: " + ver
+			}
+		}
+		write(t, dir, ".github/workflows/ci.yml", strings.Join(lines, "\n"))
+		r := load(t, dir)
+		r.Upstream = &repo.UpstreamRef{Commit: tip, Tags: []string{"v1.2.3"}}
+		var out []rules.Finding
+		for _, f := range rules.Run(r) {
+			if f.Rule == "managed.repostd-latest" {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+
+	for _, okVer := range []string{"main", "v0.0.0-20261213220000-" + tip[:12], tip[:12], "v1.2.3"} {
+		if got := checkWith(okVer); len(got) != 0 {
+			t.Errorf("version %q produced unexpected findings: %v", okVer, got)
+		}
+	}
+	if got := checkWith("v0.0.0-20261201000000-" + older[:12]); len(got) != 1 {
+		t.Errorf("stale version produced %d findings, want 1", len(got))
 	}
 }

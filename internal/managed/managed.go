@@ -184,6 +184,11 @@ func Sync(r *repo.Repo) ([]string, error) {
 	var held []string
 	var changed []string
 	for _, f := range want {
+		if f.Path != ADRReadme {
+			if _, waived := r.Waived("managed.files", f.Path); waived {
+				continue
+			}
+		}
 		if dropped := Dropped(r, f.Path); len(dropped) > 0 {
 			held = append(held, fmt.Sprintf("%s (local blocks %s)", f.Path, strings.Join(dropped, ", ")))
 			continue

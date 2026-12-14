@@ -20,6 +20,24 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
+// RepostdModule is the Go module path of repostd itself.
+const RepostdModule = "github.com/discobox-ai/repostd"
+
+// RepostdRemote is the git remote checked for repostd's main branch.
+const RepostdRemote = "https://github.com/discobox-ai/repostd.git"
+
+// UpstreamRef is the tip of repostd's main branch, populated when repocheck
+// checks freshness (in CI or with -check-latest). Nil means freshness was
+// not queried.
+type UpstreamRef struct {
+	// Commit is the 40-character SHA of refs/heads/main.
+	Commit string
+	// Tags are the tag names whose commit is Commit (peeled for annotated tags).
+	Tags []string
+	// Err is any lookup failure, reported by managed.repostd-latest.
+	Err error
+}
+
 // WaiverFile is the repo-relative path of the waiver file.
 const WaiverFile = ".repocheck.yaml"
 
@@ -69,6 +87,9 @@ type Repo struct {
 	// a go.mod, Go otherwise.
 	Stack   Stack
 	Waivers []Waiver
+	// Upstream is the tip of repostd's main branch when freshness checking is
+	// enabled, or nil when skipped (local runs, unit tests).
+	Upstream *UpstreamRef
 }
 
 // Waiver exempts findings of Rule, optionally only under the Path glob.
@@ -277,4 +298,54 @@ func (r *Repo) Waived(rule, p string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// ResolveUpstream queries remote for refs/heads/main and any tags pointing at
+// that commit. Errors are returned inside the UpstreamRef so the freshness
+// rule can report (or waive) them like any other finding.
+func ResolveUpstream(ctx context.Context, remote string) *UpstreamRef {
+	cmd := exec.CommandContext(ctx, "git", "ls-remote", "--heads", "--tags", remote, "refs/heads/main", "refs/tags/*")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg != "" {
+			return &UpstreamRef{Err: fmt.Errorf("git ls-remote %s: %w: %s", remote, err, msg)}
+		}
+		return &UpstreamRef{Err: fmt.Errorf("git ls-remote %s: %w", remote, err)}
+	}
+	var mainCommit string
+	tagTarget := map[string]string{}
+	peeled := map[string]bool{}
+	for line := range strings.Lines(string(out)) {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			continue
+		}
+		sha, ref := fields[0], fields[1]
+		switch {
+		case ref == "refs/heads/main":
+			mainCommit = sha
+		case strings.HasPrefix(ref, "refs/tags/"):
+			name := strings.TrimPrefix(ref, "refs/tags/")
+			if base, ok := strings.CutSuffix(name, "^{}"); ok {
+				tagTarget[base] = sha
+				peeled[base] = true
+			} else if !peeled[name] {
+				tagTarget[name] = sha
+			}
+		}
+	}
+	if mainCommit == "" {
+		return &UpstreamRef{Err: fmt.Errorf("refs/heads/main not found at %s", remote)}
+	}
+	var tags []string
+	for name, sha := range tagTarget {
+		if sha == mainCommit {
+			tags = append(tags, name)
+		}
+	}
+	sort.Strings(tags)
+	return &UpstreamRef{Commit: mainCommit, Tags: tags}
 }

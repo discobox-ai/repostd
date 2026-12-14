@@ -21,6 +21,16 @@
         "go run (?<depName>github\\.com/[^/\\s\"@]+/[^/\\s\"@]+)(?:/[^@\\s\"]*)?@(?<currentValue>v\\d+\\.\\d+\\.\\d+)"
       ],
       "datasourceTemplate": "go"
+    },
+    {
+      "description": "Node repos pin repocheck as an input to the local repocheck action in their workflows, because they have no go.mod.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/"],
+      "matchStrings": [
+        "uses:\\s+['\"]?\\./\\.github/actions/repocheck['\"]?[ \\t]*\\r?\\n\\s+with:[ \\t]*\\r?\\n(?:\\s+#[^\\n]*\\r?\\n)*\\s+version:\\s+['\"]?(?<currentValue>v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)['\"]?"
+      ],
+      "depNameTemplate": "github.com/discobox-ai/repostd",
+      "datasourceTemplate": "go"
     }
   ],
   "packageRules": [
