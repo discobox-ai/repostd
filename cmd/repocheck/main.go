@@ -29,6 +29,12 @@ import (
 // printed.
 var errFindings = errors.New("findings")
 
+// upstreamRemote is the git remote queried for repostd@main; tests may
+// override it with a local repository.
+var upstreamRemote = repo.RepostdRemote
+
+const upstreamTimeout = 15 * time.Second
+
 func main() {
 	err := run(context.Background(), os.Args[1:], os.Stdout)
 	switch {
@@ -44,8 +50,9 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("repocheck", flag.ContinueOnError)
 	root := fs.String("C", ".", "repository root")
 	showWaived := fs.Bool("waived", false, "also list waived findings (check)")
+	checkLatest := fs.Bool("check-latest", os.Getenv("CI") != "", "fail when repostd is behind github.com/discobox-ai/repostd@main (default true in CI)")
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: repocheck [-C dir] [check|sync|init|rules|show <path>]")
+		fmt.Fprintln(fs.Output(), "usage: repocheck [-C dir] [-waived] [-check-latest] [check|sync|init|rules|show <path>]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -79,6 +86,11 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	switch cmd {
 	case "check":
+		if *checkLatest && !isRepostdSelf(r) {
+			resolveCtx, cancel := context.WithTimeout(ctx, upstreamTimeout)
+			r.Upstream = repo.ResolveUpstream(resolveCtx, upstreamRemote)
+			cancel()
+		}
 		return check(r, stdout, *showWaived)
 	case "sync":
 		return sync(r, stdout)
@@ -89,6 +101,10 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	default:
 		return fmt.Errorf("unknown command %q", cmd)
 	}
+}
+
+func isRepostdSelf(r *repo.Repo) bool {
+	return r.Mod != nil && r.Mod.Module != nil && r.Mod.Module.Mod.Path == repo.RepostdModule
 }
 
 func check(r *repo.Repo, stdout io.Writer, showWaived bool) error {

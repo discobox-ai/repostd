@@ -24,6 +24,7 @@ runs:
       shell: bash
       env:
         GOTOOLCHAIN: auto
+        GOPROXY: direct
         VERSION: ${{ inputs.version }}
       run: go run "github.com/discobox-ai/repostd/cmd/repocheck@${VERSION}"
 

@@ -451,9 +451,14 @@ library or CLI repo has no server and skips it.
   `ci.checkout-credentials`
 - Keep Windows CI where the repo ships for Windows.
 - `renovate.json` extends `github>discobox-ai/repostd`, which covers gomod
-  (including `tool` directives), npm, action digests, `flake.lock`, and
-  `go run <module>@v<version>` in `Taskfile.yml`.
+  (including `tool` directives), npm, action digests, `flake.lock`,
+  `go run <module>@v<version>` in `Taskfile.yml`, and a node repo's
+  pinned `./.github/actions/repocheck` version in `.github/workflows/*.yml`.
   `ci.renovate`
+- In CI (`CI` set, or `repocheck -check-latest`), `repocheck` checks the
+  repo's pinned `repostd` version against `github.com/discobox-ai/repostd@main`
+  and fails when it is behind, so repos cannot silently drift from the
+  standard. `managed.repostd-latest`
 
 ## 9. Release
 

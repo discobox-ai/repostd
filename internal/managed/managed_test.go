@@ -1,10 +1,13 @@
 package managed_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/discobox-ai/repostd/internal/managed"
+	"github.com/discobox-ai/repostd/internal/repo"
 )
 
 func TestMergeLocalCarriesRepoBlocksIntoTheCanonicalFile(t *testing.T) {
@@ -44,5 +47,34 @@ func TestMergeLocalReadsJavaScriptCommentMarkers(t *testing.T) {
 	got := string(managed.MergeLocal([]byte(canonical), []byte(current)))
 	if got != current {
 		t.Errorf("MergeLocal =\n%s\nwant\n%s", got, current)
+	}
+}
+
+func TestSyncSkipsWaivedManagedFiles(t *testing.T) {
+	dir := t.TempDir()
+	custom := "# custom task action for macOS and Windows\n"
+	actionPath := filepath.Join(dir, ".github", "actions", "task", "action.yml")
+	if err := os.MkdirAll(filepath.Dir(actionPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(actionPath, []byte(custom), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := &repo.Repo{
+		Root:  dir,
+		Stack: repo.Go,
+		Waivers: []repo.Waiver{
+			{Rule: "managed.files", Path: ".github/actions/task/action.yml", Reason: "needs macOS and Windows support"},
+		},
+	}
+	if _, err := managed.Sync(r); err != nil && !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("Sync: %v", err)
+	}
+	got, err := os.ReadFile(actionPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != custom {
+		t.Errorf("Sync overwrote waived file:\n%s", got)
 	}
 }

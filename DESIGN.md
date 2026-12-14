@@ -91,3 +91,7 @@ from `go tool -n`, whose path is gone by then under CI's `GOCACHEPROG`
 - Checks read structure, not semantics. YAML is parsed; `uses:` pinning is
   checked line by line because the version comment is not in the YAML
   model. Mermaid is checked for a known diagram type, not fully parsed.
+- In CI (`CI` set, or `-check-latest`), `repocheck` resolves `repostd`'s
+  `refs/heads/main` over git and `managed.repostd-latest` fails when the
+  repo's pinned `repostd` version is behind (skipped when checking `repostd`
+  itself, and off in local runs).

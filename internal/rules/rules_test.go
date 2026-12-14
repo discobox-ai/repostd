@@ -486,3 +486,51 @@ jobs:
 		t.Errorf("unexpected failing rule %s", id)
 	}
 }
+
+func TestRepostdLatestChecksGoRepoAgainstUpstream(t *testing.T) {
+	const tip = "11223344556677889900aabbccddeeff00112233"
+	const older = "ffeeddccbbaa00998877665544332211ffeeddcc"
+
+	dir := conforming(t)
+	withReq := func(ver string) *repo.Repo {
+		write(t, dir, "go.mod", goMod+"\nrequire github.com/discobox-ai/repostd "+ver+"\n")
+		r := load(t, dir)
+		r.Upstream = &repo.UpstreamRef{Commit: tip, Tags: []string{"v1.2.3"}}
+		return r
+	}
+
+	// Matching pseudo-version passes.
+	for _, f := range rules.Run(withReq("v0.0.0-20261213220000-" + tip[:12])) {
+		if f.Rule == "managed.repostd-latest" {
+			t.Errorf("matching pseudo-version reported: %s", f)
+		}
+	}
+	// Matching tag passes.
+	for _, f := range rules.Run(withReq("v1.2.3")) {
+		if f.Rule == "managed.repostd-latest" {
+			t.Errorf("matching tag reported: %s", f)
+		}
+	}
+	// Stale pseudo-version fails.
+	var stale bool
+	for _, f := range rules.Run(withReq("v0.0.0-20261201000000-" + older[:12])) {
+		if f.Rule == "managed.repostd-latest" && !f.Waived() {
+			stale = true
+		}
+	}
+	if !stale {
+		t.Error("stale repostd version did not trigger managed.repostd-latest")
+	}
+	// Lookup error fails closed.
+	r := withReq("v0.0.0-20261213220000-" + tip[:12])
+	r.Upstream = &repo.UpstreamRef{Err: os.ErrDeadlineExceeded}
+	var errReported bool
+	for _, f := range rules.Run(r) {
+		if f.Rule == "managed.repostd-latest" && strings.Contains(f.Message, "cannot check") {
+			errReported = true
+		}
+	}
+	if !errReported {
+		t.Error("upstream lookup error was not reported by managed.repostd-latest")
+	}
+}
